@@ -51,3 +51,6 @@ r2_setup.md
 
 .DS_Store
 
+
+# Claude session context (local only)
+CLAUDE.local.md

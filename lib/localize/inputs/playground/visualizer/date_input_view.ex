@@ -23,20 +23,26 @@ if Code.ensure_loaded?(Gettext.Backend) do
     alias Localize.Inputs.Date.{Components, Parser, Validator}
     alias Localize.Inputs.Playground.Visualizer.Render
 
+    # A calendar is a module, as the components take it. The CLDR
+    # calendar type is derived from the module where CLDR data has to
+    # be looked up — a display name, a format list — and never goes
+    # the other way: one CLDR type names several calendars, so
+    # resolving it would show a calendar the reader did not pick.
+    # `Calendar.ISO` leads because it is the components' default.
     @calendars [
-      :gregorian,
-      :buddhist,
-      :japanese,
-      :islamic_civil,
-      :islamic_umalqura,
-      :persian,
-      :hebrew,
-      :coptic,
-      :ethiopic,
-      :indian,
-      :roc,
-      :chinese,
-      :dangi
+      Calendar.ISO,
+      Calendrical.Buddhist,
+      Calendrical.Japanese,
+      Calendrical.Islamic.Civil,
+      Calendrical.Islamic.UmmAlQura,
+      Calendrical.Persian,
+      Calendrical.Hebrew,
+      Calendrical.Coptic,
+      Calendrical.Ethiopic,
+      Calendrical.Indian,
+      Calendrical.Roc,
+      Calendrical.Chinese,
+      Calendrical.Korean
     ]
 
     # ── /date/input ─────────────────────────────────────────
@@ -198,6 +204,12 @@ if Code.ensure_loaded?(Gettext.Backend) do
       ]
     end
 
+    @doc false
+    # The calendars the date pages offer, as modules. `Visualizer`
+    # matches a submitted `calendar` param against this list rather
+    # than building an atom from it.
+    def calendars, do: @calendars
+
     defp calendar_select(current, locale) do
       [
         ~s(<select name="calendar" data-li-reactive>),
@@ -206,7 +218,7 @@ if Code.ensure_loaded?(Gettext.Backend) do
 
           [
             ~s(<option value="),
-            Atom.to_string(cal),
+            Render.escape(inspect(cal)),
             ~s(") <> selected <> ">",
             Render.escape(calendar_display_name(cal, locale)),
             "</option>"
@@ -217,12 +229,25 @@ if Code.ensure_loaded?(Gettext.Backend) do
     end
 
     defp calendar_display_name(cal, locale) do
-      case Localize.Calendar.display_name(:calendar, cal, locale: locale) do
+      case Localize.Calendar.display_name(:calendar, cldr_calendar_type(cal), locale: locale) do
         {:ok, name} -> name
-        _ -> Atom.to_string(cal)
+        _ -> inspect(cal)
       end
     rescue
-      _ -> Atom.to_string(cal)
+      _ -> inspect(cal)
+    end
+
+    # A calendar module names its own CLDR calendar type.
+    # `Calendar.ISO`, which Calendrical did not compile, is
+    # `:gregorian`.
+    defp cldr_calendar_type(Calendar.ISO), do: :gregorian
+
+    defp cldr_calendar_type(calendar) when is_atom(calendar) do
+      if function_exported?(calendar, :cldr_calendar_type, 0) do
+        calendar.cldr_calendar_type()
+      else
+        :gregorian
+      end
     end
 
     defp date_field(:input, value, locale, calendar) do
@@ -457,7 +482,7 @@ if Code.ensure_loaded?(Gettext.Backend) do
     end
 
     defp safe_date_formats(locale, calendar) do
-      case Localize.DateTime.Format.date_formats(locale, calendar) do
+      case Localize.DateTime.Format.date_formats(locale, cldr_calendar_type(calendar)) do
         {:ok, formats} -> formats
         _ -> %{}
       end
@@ -481,13 +506,11 @@ if Code.ensure_loaded?(Gettext.Backend) do
       _ -> %{}
     end
 
-    defp convert_to_calendar(date, :gregorian), do: date
+    defp convert_to_calendar(%Date{calendar: calendar} = date, calendar), do: date
 
     defp convert_to_calendar(date, calendar) do
-      with {:ok, module} <- Calendrical.calendar_from_cldr_calendar_type(calendar),
-           {:ok, converted} <- Date.convert(date, module) do
-        converted
-      else
+      case Date.convert(date, calendar) do
+        {:ok, converted} -> converted
         _ -> date
       end
     rescue
@@ -512,7 +535,7 @@ if Code.ensure_loaded?(Gettext.Backend) do
       ]
     end
 
-    defp build_code_snippet(:input, locale, :gregorian),
+    defp build_code_snippet(:input, locale, Calendar.ISO),
       do: """
       <.date_input
         form={@form}
@@ -526,12 +549,12 @@ if Code.ensure_loaded?(Gettext.Backend) do
       <.date_input
         form={@form}
         field={:date}
-        calendar=#{inspect(calendar)}
+        calendar={#{inspect(calendar)}}
         locale=#{format_locale_attr(locale)}
       />\
       """
 
-    defp build_code_snippet(:range, locale, :gregorian),
+    defp build_code_snippet(:range, locale, Calendar.ISO),
       do: """
       <.date_range_input
         form={@form}
@@ -545,12 +568,12 @@ if Code.ensure_loaded?(Gettext.Backend) do
       <.date_range_input
         form={@form}
         field={:trip}
-        calendar=#{inspect(calendar)}
+        calendar={#{inspect(calendar)}}
         locale=#{format_locale_attr(locale)}
       />\
       """
 
-    defp build_code_snippet(:range_picker, locale, calendar) when calendar == :gregorian,
+    defp build_code_snippet(:range_picker, locale, Calendar.ISO),
       do: """
       <.date_range_picker
         form={@form}
@@ -564,7 +587,7 @@ if Code.ensure_loaded?(Gettext.Backend) do
       <.date_range_picker
         form={@form}
         field={:trip}
-        calendar=#{inspect(calendar)}
+        calendar={#{inspect(calendar)}}
         locale=#{format_locale_attr(locale)}
       />\
       """
@@ -579,7 +602,7 @@ if Code.ensure_loaded?(Gettext.Backend) do
         id="event-date"
         form={@form}
         field={:date}
-        calendar={:hebrew}
+        calendar={Calendrical.Hebrew}
         locale={:"he-IL"}
       />\
       """

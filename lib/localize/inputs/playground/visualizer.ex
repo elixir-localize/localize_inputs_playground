@@ -274,7 +274,7 @@ if Code.ensure_loaded?(Plug.Router) do
     defp parse_params(params, :date_input, assigns) do
       deployment_default = default_locale(assigns)
       locale = param_locale(params, "locale", deployment_default)
-      calendar_str = blank_default(Map.get(params, "calendar"), "gregorian")
+      calendar_str = Map.get(params, "calendar")
 
       %{
         locale: locale,
@@ -287,7 +287,7 @@ if Code.ensure_loaded?(Plug.Router) do
     defp parse_params(params, :date_range, assigns) do
       deployment_default = default_locale(assigns)
       locale = param_locale(params, "locale", deployment_default)
-      calendar_str = blank_default(Map.get(params, "calendar"), "gregorian")
+      calendar_str = Map.get(params, "calendar")
 
       %{
         locale: locale,
@@ -301,7 +301,7 @@ if Code.ensure_loaded?(Plug.Router) do
     defp parse_params(params, :date_range_picker, assigns) do
       deployment_default = default_locale(assigns)
       locale = param_locale(params, "locale", deployment_default)
-      calendar_str = blank_default(Map.get(params, "calendar"), "gregorian")
+      calendar_str = Map.get(params, "calendar")
       trip = Map.get(params, "trip") || %{}
 
       %{
@@ -335,18 +335,15 @@ if Code.ensure_loaded?(Plug.Router) do
       end
     end
 
+    # The `calendar` param carries a calendar module's name, which is
+    # matched against the calendars the date pages offer. Comparing
+    # the strings builds no atom from the param, and the result is a
+    # module, which is what the components take.
     defp validate_calendar(name) when is_binary(name) do
-      atom =
-        try do
-          String.to_existing_atom(name)
-        rescue
-          _ -> :gregorian
-        end
-
-      if atom in Localize.Calendar.known_calendars(), do: atom, else: :gregorian
+      Enum.find(DateInputView.calendars(), Calendar.ISO, &(inspect(&1) == name))
     end
 
-    defp validate_calendar(_), do: :gregorian
+    defp validate_calendar(_name), do: Calendar.ISO
 
     # The unit form carries the selected unit on every submit,
     # including the reactive submits fired by the locale and
