@@ -69,13 +69,13 @@ defmodule Localize.Inputs.Playground.MixProject do
 
   defp deps do
     [
-      {:localize, "~> 1.0"},
-      {:calendrical, "~> 2.0"},
-      {:localize_inputs_core, "~> 0.2"},
-      {:localize_number_inputs, "~> 0.2"},
-      {:localize_datetime_inputs, "~> 0.3"},
+      {:localize, "~> 1.12"},
+      {:calendrical, "~> 2.6"},
+      {:localize_inputs_core, "~> 0.3"},
+      {:localize_number_inputs, "~> 0.3"},
+      {:localize_datetime_inputs, "~> 0.4"},
       {:ex_money_input, "~> 0.3"},
-      {:localize_web, "~> 1.0"},
+      {:localize_web, "~> 1.7"},
       {:phoenix_html, "~> 4.0"},
       {:phoenix_live_view, "~> 1.0"},
       {:gettext, "~> 1.0"},

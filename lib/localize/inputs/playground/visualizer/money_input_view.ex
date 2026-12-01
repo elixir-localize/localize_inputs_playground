@@ -263,8 +263,10 @@ if Code.ensure_loaded?(Gettext.Backend) do
       "<.money_input\n" <> Enum.join(attrs, "\n") <> "\n/>"
     end
 
-    defp format_locale_attr(locale) when is_binary(locale), do: ~s("#{locale}")
-    defp format_locale_attr(locale) when is_atom(locale), do: ~s(:#{locale})
+    # The code sample writes the validated tag's identifier.
+    defp format_locale_attr(%Localize.LanguageTag{} = locale) do
+      ~s("#{Localize.LanguageTag.to_string(locale)}")
+    end
 
     defp format_atom_list(list) do
       inner = Enum.map_join(list, ", ", fn atom -> ":#{atom}" end)

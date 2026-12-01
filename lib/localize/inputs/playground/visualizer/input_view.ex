@@ -153,8 +153,10 @@ if Code.ensure_loaded?(Gettext.Backend) do
       """
     end
 
-    defp format_locale_attr(locale) when is_binary(locale), do: ~s("#{locale}")
-    defp format_locale_attr(locale) when is_atom(locale), do: ~s(:#{locale})
+    # The code sample writes the validated tag's identifier.
+    defp format_locale_attr(%Localize.LanguageTag{} = locale) do
+      ~s("#{Localize.LanguageTag.to_string(locale)}")
+    end
 
     defp locale_card(locale_data) do
       [

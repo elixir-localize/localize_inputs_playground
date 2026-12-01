@@ -231,10 +231,8 @@ if Code.ensure_loaded?(Gettext.Backend) do
     defp calendar_display_name(cal, locale) do
       case Localize.Calendar.display_name(:calendar, cldr_calendar_type(cal), locale: locale) do
         {:ok, name} -> name
-        _ -> inspect(cal)
+        {:error, _exception} -> inspect(cal)
       end
-    rescue
-      _ -> inspect(cal)
     end
 
     # A calendar module names its own CLDR calendar type.
@@ -474,20 +472,16 @@ if Code.ensure_loaded?(Gettext.Backend) do
 
     defp safe_first_day(locale) do
       case Localize.Calendar.first_day_for_locale(locale) do
-        n when is_integer(n) -> n
-        _ -> nil
+        {:ok, day} -> day
+        {:error, _exception} -> nil
       end
-    rescue
-      _ -> nil
     end
 
     defp safe_date_formats(locale, calendar) do
       case Localize.DateTime.Format.date_formats(locale, cldr_calendar_type(calendar)) do
         {:ok, formats} -> formats
-        _ -> %{}
+        {:error, _exception} -> %{}
       end
-    rescue
-      _ -> %{}
     end
 
     defp sample_formats(locale, calendar) do
@@ -497,13 +491,11 @@ if Code.ensure_loaded?(Gettext.Backend) do
         formatted =
           case Localize.Date.to_string(today, locale: locale, format: format) do
             {:ok, s} -> s
-            _ -> nil
+            {:error, _exception} -> nil
           end
 
         {format, formatted}
       end
-    rescue
-      _ -> %{}
     end
 
     defp convert_to_calendar(%Date{calendar: calendar} = date, calendar), do: date
@@ -511,10 +503,8 @@ if Code.ensure_loaded?(Gettext.Backend) do
     defp convert_to_calendar(date, calendar) do
       case Date.convert(date, calendar) do
         {:ok, converted} -> converted
-        _ -> date
+        {:error, _reason} -> date
       end
-    rescue
-      _ -> date
     end
 
     # ── Code card ───────────────────────────────────────────
@@ -592,8 +582,10 @@ if Code.ensure_loaded?(Gettext.Backend) do
       />\
       """
 
-    defp format_locale_attr(locale) when is_binary(locale), do: ~s("#{locale}")
-    defp format_locale_attr(locale) when is_atom(locale), do: ~s(:#{locale})
+    # The code sample writes the validated tag's identifier.
+    defp format_locale_attr(%Localize.LanguageTag{} = locale) do
+      ~s("#{Localize.LanguageTag.to_string(locale)}")
+    end
 
     defp live_usage_snippet,
       do: """

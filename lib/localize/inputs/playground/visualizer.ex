@@ -383,27 +383,45 @@ if Code.ensure_loaded?(Plug.Router) do
     # `previous_locale` is a hidden field present only on
     # submits from the form. A hand-typed or shared URL has no
     # previous state, so its unit is taken at face value.
-    defp locale_unchanged?(_locale, nil), do: true
-    defp locale_unchanged?(_locale, ""), do: true
-    defp locale_unchanged?(locale, previous_locale), do: to_string(locale) == previous_locale
+    # The two are compared as validated tags, by the locale each
+    # resolves to; a previous locale that does not validate counts
+    # as a change.
+    defp locale_unchanged?(_locale, nil) do
+      true
+    end
 
-    # NEVER call `String.to_atom/1` on URL/form params —
-    # atoms aren't garbage collected and an attacker
-    # spraying unique codes could exhaust the atom table.
-    # Fall back to locale-derived currency for unknown
-    # codes (CLDR-known currencies are already-existing
-    # atoms via the Money/ex_money tables).
+    defp locale_unchanged?(_locale, "") do
+      true
+    end
+
+    defp locale_unchanged?(%Localize.LanguageTag{resolved_locale_id: locale_id}, previous_locale) do
+      case validate_locale(previous_locale) do
+        %Localize.LanguageTag{resolved_locale_id: previous_locale_id} ->
+          previous_locale_id == locale_id
+
+        nil ->
+          false
+      end
+    end
+
+    # A currency code from URL/form params is checked with
+    # `Localize.Currency.validate_currency/1`, which matches it
+    # against the known codes and makes no atom from it. An
+    # unknown code falls back to the locale's currency.
     defp money_default_currency(params, locale) do
       case blank_default(Map.get(params, "default_currency"), nil) do
         nil ->
           derive_currency_from_locale(locale)
 
         code ->
-          try do
-            String.to_existing_atom(code)
-          rescue
-            ArgumentError -> derive_currency_from_locale(locale)
-          end
+          known_currency(code, locale)
+      end
+    end
+
+    defp known_currency(code, locale) do
+      case Localize.Currency.validate_currency(code) do
+        {:ok, currency} -> currency
+        {:error, _exception} -> derive_currency_from_locale(locale)
       end
     end
 
@@ -456,10 +474,10 @@ if Code.ensure_loaded?(Plug.Router) do
     defp default_preferred_currencies, do: [:USD, :EUR, :GBP, :JPY]
 
     # Parse a comma-separated list of ISO currency codes from
-    # a URL/form value. Uses `String.to_existing_atom/1` per
-    # the atom-safety rule — unknown / typo'd codes are
-    # silently dropped, the rest pass through. Empty list is
-    # respected (user intentionally cleared the field).
+    # a URL/form value. Each is checked with
+    # `Localize.Currency.validate_currency/1`, which makes no
+    # atom; unknown or mistyped codes are dropped. An empty
+    # list is respected (the user cleared the field).
     defp parse_preferred_currencies(nil), do: []
     defp parse_preferred_currencies(""), do: []
 
@@ -467,87 +485,52 @@ if Code.ensure_loaded?(Plug.Router) do
       binary
       |> String.split(~r/[\s,]+/, trim: true)
       |> Enum.map(&String.upcase/1)
-      |> Enum.flat_map(fn code ->
-        try do
-          [String.to_existing_atom(code)]
-        rescue
-          ArgumentError -> []
-        end
-      end)
+      |> Enum.flat_map(&known_currencies/1)
     end
 
     defp parse_preferred_currencies(_), do: []
 
+    defp known_currencies(code) do
+      case Localize.Currency.validate_currency(code) do
+        {:ok, currency} -> [currency]
+        {:error, _exception} -> []
+      end
+    end
+
+    # The locale's `-u-cu` currency, or its territory's current
+    # tender; `:USD` for a locale with neither.
     defp derive_currency_from_locale(locale) do
-      # `Money.Input.Currency.currency_for_locale/2` returns
-      # `currency: nil` unless you explicitly pass a currency,
-      # so use the locale's territory to pick its current
-      # tender. Territory `:currency` lists are ordered with
-      # the active tender first.
-      with {:ok, language_tag} <- Localize.validate_locale(locale),
-           territory when not is_nil(territory) <- language_tag.territory,
-           {:ok, info} <- Localize.Territory.info(territory),
-           currencies when is_list(currencies) <- Map.get(info, :currency) do
-        active_currency(currencies) || :USD
-      else
-        _ -> :USD
+      case Localize.Currency.currency_from_locale(locale) do
+        {:ok, currency} when not is_nil(currency) -> currency
+        _no_currency -> :USD
       end
-    rescue
-      _ -> :USD
     end
 
-    # Pick the first currency in a territory's currency list
-    # that's currently tendered (no `:to` date, `:tender`
-    # not false). `Localize.Territory.info/1` returns a
-    # keyword list ordered with the active tender first.
-    defp active_currency(currencies) when is_list(currencies) do
-      Enum.find_value(currencies, fn {code, meta} ->
-        cond do
-          Map.get(meta, :tender) == false -> nil
-          Map.has_key?(meta, :to) -> nil
-          true -> code
-        end
-      end)
-    end
-
+    # A locale param validated to its language tag; a missing,
+    # blank, malformed or unknown param gives the default tag.
     defp param_locale(params, key, default) do
-      case Map.get(params, key) do
-        nil -> default
-        "" -> default
-        value when is_binary(value) -> validate_locale(value) || default
-      end
+      validate_locale(Map.get(params, key)) || default
     end
 
     defp blank_default(nil, default), do: default
     defp blank_default("", default), do: default
     defp blank_default(value, _), do: value
 
+    # The deployment's locale as a language tag: the router's
+    # `:locale` option, validated, or the current locale.
     defp default_locale(assigns) do
-      validate_locale(stringify_locale(assigns[:locale])) ||
-        stringify_locale(safe_get_locale())
+      validate_locale(assigns[:locale]) || Localize.get_locale()
     end
 
-    defp safe_get_locale do
-      Localize.get_locale()
-    rescue
-      _ -> nil
+    defp validate_locale(nil) do
+      nil
     end
-
-    defp stringify_locale(nil), do: nil
-    defp stringify_locale(locale) when is_binary(locale), do: locale
-    defp stringify_locale(locale) when is_atom(locale), do: Atom.to_string(locale)
-    defp stringify_locale(%{canonical_locale_id: id}) when is_binary(id), do: id
-    defp stringify_locale(_), do: nil
-
-    defp validate_locale(nil), do: nil
 
     defp validate_locale(locale) do
       case Localize.validate_locale(locale) do
-        {:ok, _tag} -> locale
-        _ -> nil
+        {:ok, language_tag} -> language_tag
+        {:error, _exception} -> nil
       end
-    rescue
-      _ -> nil
     end
   end
 end

@@ -46,7 +46,7 @@ if Code.ensure_loaded?(Gettext.Backend) do
         # re-submit, so the unit picker resets to the new
         # locale's preferred unit instead of keeping the old one.
         ~s(<input type="hidden" name="previous_locale" value="),
-        Render.escape(to_string(locale)),
+        Render.escape(Localize.LanguageTag.to_string(locale)),
         ~s(">),
         Render.field(
           ~t"Locale",
@@ -202,8 +202,10 @@ if Code.ensure_loaded?(Gettext.Backend) do
       """
     end
 
-    defp format_locale_attr(locale) when is_binary(locale), do: ~s("#{locale}")
-    defp format_locale_attr(locale) when is_atom(locale), do: ~s(:#{locale})
+    # The code sample writes the validated tag's identifier.
+    defp format_locale_attr(%Localize.LanguageTag{} = locale) do
+      ~s("#{Localize.LanguageTag.to_string(locale)}")
+    end
 
     defp unit_data_card(unit_data) do
       [

@@ -273,6 +273,7 @@ if Code.ensure_loaded?(Gettext.Backend) do
     @doc "Render a locale <select>."
     def locale_select(name, selected, options \\ []) do
       reactive = if Keyword.get(options, :reactive, false), do: " data-li-reactive", else: ""
+      selected_locale_id = resolved_locale_id(selected)
       extras = [selected | Keyword.get(options, :always_include, [])]
       locales = ensure_all_in_list(locale_options(), extras)
 
@@ -283,7 +284,7 @@ if Code.ensure_loaded?(Gettext.Backend) do
         reactive,
         ">",
         Enum.map(locales, fn {value, label} ->
-          sel = if to_string(value) == to_string(selected), do: " selected", else: ""
+          sel = selected_attribute(value, selected_locale_id)
 
           [
             "<option value=\"",
@@ -299,36 +300,57 @@ if Code.ensure_loaded?(Gettext.Backend) do
       ]
     end
 
+    # Locales are compared as validated tags, by the locale each
+    # resolves to; a value that does not validate matches nothing.
+    defp selected_attribute(_value, nil) do
+      ""
+    end
+
+    defp selected_attribute(value, selected_locale_id) do
+      if resolved_locale_id(value) == selected_locale_id do
+        " selected"
+      else
+        ""
+      end
+    end
+
     defp ensure_all_in_list(locales, extras) do
       extras
-      |> Enum.reject(&(&1 in [nil, ""]))
-      |> Enum.map(&to_string/1)
-      |> Enum.uniq()
+      |> Enum.flat_map(&validated_tags/1)
+      |> Enum.uniq_by(& &1.resolved_locale_id)
       |> Enum.reverse()
       |> Enum.reduce(locales, &prepend_if_missing/2)
     end
 
-    defp prepend_if_missing(locale_id, locales) do
-      if Enum.any?(locales, fn {value, _} -> to_string(value) == locale_id end) do
+    defp validated_tags(locale) do
+      case Localize.validate_locale(locale) do
+        {:ok, language_tag} -> [language_tag]
+        {:error, _exception} -> []
+      end
+    end
+
+    defp resolved_locale_id(locale) do
+      case Localize.validate_locale(locale) do
+        {:ok, language_tag} -> language_tag.resolved_locale_id
+        {:error, _exception} -> nil
+      end
+    end
+
+    defp prepend_if_missing(language_tag, locales) do
+      if Enum.any?(locales, fn {value, _label} ->
+           resolved_locale_id(value) == language_tag.resolved_locale_id
+         end) do
         locales
       else
-        [{locale_id, locale_label_for(locale_id)} | locales]
+        [{Localize.LanguageTag.to_string(language_tag), locale_label_for(language_tag)} | locales]
       end
     end
 
-    defp locale_label_for(locale_id) do
-      case locale_display_name(locale_id) do
+    defp locale_label_for(language_tag) do
+      case Localize.Locale.LocaleDisplay.display_name(language_tag) do
         {:ok, name} -> name
-        _ -> locale_id
+        {:error, _exception} -> Localize.LanguageTag.to_string(language_tag)
       end
-    end
-
-    defp locale_display_name(locale_id) do
-      Localize.Locale.LocaleDisplay.display_name(locale_id)
-    rescue
-      _ -> :error
-    catch
-      _, _ -> :error
     end
 
     @doc "Curated list of demo locales."
